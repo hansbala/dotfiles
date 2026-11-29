@@ -141,6 +141,27 @@ local function find_all_files()
   plugin_fzf_lua.files({ hidden = true, no_ignore = true, follow = true })
 end
 
+local function open_in_file_manager()
+  local path
+  if vim.bo.filetype == 'NvimTree' then
+    local node = require('nvim-tree.api').tree.get_node_under_cursor()
+    path = node and node.absolute_path
+  elseif vim.bo.buftype == '' then
+    path = vim.api.nvim_buf_get_name(0)
+  end
+
+  local stat = path and path ~= '' and vim.uv.fs_stat(path)
+  if not stat then
+    vim.notify('No file or folder on disk to open in the file manager', vim.log.levels.WARN)
+    return
+  end
+
+  local _, err = vim.ui.open(stat.type == 'directory' and path or vim.fs.dirname(path))
+  if err then
+    vim.notify(err, vim.log.levels.ERROR)
+  end
+end
+
 local function copy_path_with_lines()
   local path = vim.fn.expand('%:.')
   local anchor = vim.fn.line('v')
@@ -174,6 +195,7 @@ map('n', '[t', '<Cmd>tabprevious<CR>')
 map('n', ']t', '<Cmd>tabnext<CR>')
 -- Files and search
 map('n', '<C-n>', '<Cmd>NvimTreeFindFileToggle<CR>')
+map('n', '<leader>of', open_in_file_manager, { desc = 'Open folder in file manager' })
 map('n', '<leader>h', '<Cmd>nohlsearch<CR>')
 map('n', '<leader>ff', plugin_fzf_lua.files)
 map('n', '<leader>fa', find_all_files)

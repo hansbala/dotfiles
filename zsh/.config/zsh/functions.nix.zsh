@@ -8,22 +8,6 @@ filepath() {
   echo "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")" | pbcopy
 }
 
-# cd into any directory under the cwd
-fd() {
-  local dir
-  dir=$(find ${1:-.} -type d 2> /dev/null | fzf +m) && cd "$dir"
-}
-
-# Open any file in vim under the cwd
-fo() (
-  IFS=$'\n' out=("$(fzf-tmux --query="$1" --exit-0 --expect=ctrl-o,ctrl-e)")
-  key=$(head -1 <<< "$out")
-  file=$(head -2 <<< "$out" | tail -1)
-  if [ -n "$file" ]; then
-    [ "$key" = ctrl-o ] && open "$file" || ${EDITOR:-vim} "$file"
-  fi
-)
-
 # Switches to a tmux session using fzf or will create it if it does not exist
 tm() {
   [[ -n "$TMUX" ]] && change="switch-client" || change="attach-session"
