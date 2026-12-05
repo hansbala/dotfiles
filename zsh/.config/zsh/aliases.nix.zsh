@@ -12,7 +12,8 @@ alias nv='cd $HOME/.config/nvim && nvim'
 alias dotfiles='cd $DOTFILES_LOCATION'
 alias codex='codex --yolo'
 alias oc='opencode --auto'
-alias ocg='og --auto'
+alias ocg='glh code --openai --auto'
+alias oag='glh code --anthropic --auto'
 
 if [[ "$(uname -s)" == "Darwin" ]]; then
   alias l='eza --long --header --git --ignore-glob .DS_Store --icons'
