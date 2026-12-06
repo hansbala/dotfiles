@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# rwt — pair Git worktrees with local Rex sessions
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: rwt new <branch> [base-ref]
+       rwt open [branch]
+       rwt ls
+       rwt rm <branch>
+
+new   Create a worktree and branch, then create or reuse its Rex session.
+open  Create or reuse a session for an existing worktree (fzf if no branch).
+ls    List this repo's worktrees and matching Rex sessions.
+rm    Force-remove the worktree and local branch, then end its Rex session.
+      Discards uncommitted changes, ignored files, and unmerged local commits.
+
+Run from inside the repo or one of its worktrees. Switch sessions in Rex with \s.
+EOF
+}
+
+die() { printf 'rwt: %s\n' "$*" >&2; exit 1; }
+
+worktree_record() {
+  local field path=
+  git -C "$repo" worktree list --porcelain -z | while IFS= read -r -d '' field; do
+    case "$field" in
+      'worktree '*) path=${field#worktree } ;;
+      'branch refs/heads/'*)
+        if [[ $# -eq 0 ]]; then
+          printf '%s\n' "${field#branch refs/heads/}"
+        elif [[ "$field" == "branch refs/heads/$1" ]]; then
+          printf '%s\n' "$path"
+        fi
+        ;;
+    esac
+  done
+}
+
+default_base() {
+  local ref
+  if ref=$(git -C "$repo" symbolic-ref --quiet refs/remotes/origin/HEAD) &&
+      git -C "$repo" rev-parse --verify --quiet "$ref^{commit}" >/dev/null; then
+    printf '%s\n' "$ref"
+  else
+    for ref in origin/main origin/master; do
+      if git -C "$repo" rev-parse --verify --quiet "$ref^{commit}" >/dev/null; then
+        printf '%s\n' "$ref"
+        return
+      fi
+    done
+    printf '%s\n' HEAD
+  fi
+}
+
+local_rex() {
+  local home
+  command -v rex >/dev/null || die 'rex is required'
+  command -v jq >/dev/null || die 'jq is required'
+  home=$(rex home --json) || return
+  jq -e '.home.this_machine == true' <<<"$home" >/dev/null || die 'Rex home server is not local'
+}
+
+session_id() {
+  local sessions
+  sessions=$(rex ls --json) || return
+  jq -er --arg label "$1" '[.sessions[]? | select(.label == $label) | .session_id] |
+    if length > 1 then error("multiple Rex sessions named " + $label) else .[0] // "" end' <<<"$sessions"
+}
+
+ensure_session() {
+  local path=$1 name=$2 id
+  [[ -d "$path" ]] || die "worktree directory is missing: $path"
+  id=$(session_id "$name") || return
+  if [[ -z "$id" ]]; then
+    id=$(rex new "$name" -c "$path" --json | jq -er '.session_id') || return
+    printf 'Created Rex session %s\n' "$name"
+  else
+    printf 'Using Rex session %s\n' "$name"
+  fi
+  printf 'Worktree: %s\nSwitch to it in Rex with \\s.\n' "$path"
+}
+
+cmd=${1:-help}
+case "$cmd" in
+  help|-h|--help) usage; exit ;;
+  new) [[ $# -eq 2 || $# -eq 3 ]] || die 'usage: rwt new <branch> [base-ref]' ;;
+  open|o) [[ $# -le 2 ]] || die 'usage: rwt open [branch]' ;;
+  ls) [[ $# -eq 1 ]] || die 'usage: rwt ls' ;;
+  rm) [[ $# -eq 2 ]] || die 'usage: rwt rm <branch>' ;;
+  *) usage >&2; exit 1 ;;
+esac
+
+common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || die 'run inside a Git worktree'
+repo=$(cd "$(dirname "$common")" && pwd -P)
+repo_name=${repo##*/}
+branch=${2:-}
+
+case "$cmd" in
+  new)
+    [[ "$branch" != -* ]] && git check-ref-format "refs/heads/$branch" || die "invalid branch: $branch"
+    local_rex
+    path=$(worktree_record "$branch")
+    if [[ -z "$path" ]]; then
+      base=${3:-$(default_base)}
+      start=$(git -C "$repo" rev-parse --verify --end-of-options "$base^{commit}") || die "base ref not found: $base"
+      path="$repo.$branch"
+      git -C "$repo" worktree add -b "$branch" -- "$path" "$start"
+      if [[ -x "$repo/.wt-hooks/post-create" ]]; then
+        (cd "$path" && "$repo/.wt-hooks/post-create")
+      fi
+    elif [[ $# -eq 3 ]]; then
+      die "worktree already exists for $branch; use rwt open $branch"
+    fi
+    ensure_session "$path" "$repo_name.$branch"
+    ;;
+  open|o)
+    if [[ -z "$branch" ]]; then
+      command -v fzf >/dev/null || die 'pass a branch or install fzf for the worktree picker'
+      branches=$(worktree_record)
+      [[ -n "$branches" ]] || die 'no named worktrees found'
+      branch=$(fzf --prompt='worktree> ' --height=40% --reverse <<<"$branches") || exit 0
+    fi
+    path=$(worktree_record "$branch")
+    [[ -n "$path" ]] || die "no worktree for $branch"
+    local_rex
+    ensure_session "$path" "$repo_name.$branch"
+    ;;
+  ls)
+    printf '%s\n' '── worktrees ──'
+    git -C "$repo" worktree list
+    printf '\n%s\n' '── Rex sessions ──'
+    local_rex
+    rex ls --json | jq -r --arg prefix "$repo_name." '[.sessions[]? | .label | select(startswith($prefix))] |
+      if length == 0 then "(none)" else .[] end'
+    ;;
+  rm)
+    path=$(worktree_record "$branch")
+    [[ -n "$path" ]] || die "no worktree for $branch"
+    [[ "$path" != "$repo" ]] || die 'refusing to remove the main worktree'
+    local_rex
+    name="$repo_name.$branch"
+    id=$(session_id "$name")
+    # Move out of the checkout before removing it. Closing Rex comes last.
+    cd "$repo"
+    git worktree remove --force -- "$path"
+    printf 'Removed worktree %s.\n' "$path"
+    git branch -D -- "$branch" || die "worktree removed, but branch $branch was not deleted; Rex session was not closed"
+    if [[ -n "$id" ]]; then
+      rex kill "$id" || die "worktree and branch removed, but could not end Rex session $name ($id)"
+      printf 'Closed Rex session %s.\n' "$name"
+    fi
+    ;;
+esac
