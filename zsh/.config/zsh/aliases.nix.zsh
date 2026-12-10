@@ -16,9 +16,8 @@ alias ocg='glh code --openai --auto'
 alias oag='glh code --anthropic --auto'
 
 if [[ "$(uname -s)" == "Darwin" ]]; then
-  alias l='eza --long --header --git --ignore-glob .DS_Store --icons'
-  alias ll='l --all'
-  alias treev='eza --tree --header --git --ignore-glob .DS_Store --icons --all'
+  alias l='ls -lh --color=always'
+  alias ll='ls -alh --color=always'
   alias lg='lazygit'
   alias x='open &>/dev/null'
   alias speed_test='curl -s https://raw.githubusercontent.com/sivel/speedtest-cli/master/speedtest.py | python3 -'
