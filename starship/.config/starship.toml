@@ -1,4 +1,4 @@
-command_timeout = 500
+command_timeout = 250
 
 format = """
 [┌─>](bold green) \
@@ -8,14 +8,12 @@ $directory\
 $git_branch\
 $git_commit\
 $git_state\
-$git_metrics\
-$git_status\
 $python\
 $nix_shell\
 $sudo\
 $cmd_duration\
-$line_break\
 $jobs\
 $status\
+$line_break\
 [└─>](bold green) """
 
