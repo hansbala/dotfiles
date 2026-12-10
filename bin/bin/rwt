@@ -5,36 +5,57 @@ set -euo pipefail
 usage() {
   cat <<'EOF'
 Usage: rwt new <branch> [base-ref]
-       rwt open [branch]
+       rwt open [branch|dir]
        rwt ls
-       rwt rm <branch>
+       rwt rm <branch|dir>
 
 new   Create a worktree and branch, then create or reuse its Rex session.
 open  Create or reuse a session for an existing worktree (fzf if no branch).
 ls    List this repo's worktrees and matching Rex sessions.
-rm    Force-remove the worktree and local branch, then end its Rex session.
+rm    Force-remove the worktree and its checked-out branch, then end its Rex session.
       Discards uncommitted changes, ignored files, and unmerged local commits.
 
+Sessions are named after the worktree directory (repo.<branch at creation>),
+so they survive branch switches inside the worktree.
 Run from inside the repo or one of its worktrees. Switch sessions in Rex with \s.
 EOF
 }
 
 die() { printf 'rwt: %s\n' "$*" >&2; exit 1; }
 
-worktree_record() {
+# Emit "path<TAB>branch" for each worktree (branch empty when detached).
+worktrees() {
   local field path=
   git -C "$repo" worktree list --porcelain -z | while IFS= read -r -d '' field; do
     case "$field" in
       'worktree '*) path=${field#worktree } ;;
-      'branch refs/heads/'*)
-        if [[ $# -eq 0 ]]; then
-          printf '%s\n' "${field#branch refs/heads/}"
-        elif [[ "$field" == "branch refs/heads/$1" ]]; then
-          printf '%s\n' "$path"
-        fi
-        ;;
+      'branch refs/heads/'*) printf '%s\t%s\n' "$path" "${field#branch refs/heads/}"; path= ;;
+      '') [[ -n "$path" ]] && printf '%s\t\n' "$path"; path= ;;
     esac
   done
+}
+
+# Sessions are keyed on the worktree directory name, which is stable even if
+# the worktree later checks out a different branch.
+session_name() { printf '%s\n' "${1##*/}"; }
+
+# Resolve a name to a worktree path: current branch first, then directory name.
+find_worktree() {
+  local list p b
+  list=$(worktrees)
+  while IFS=$'\t' read -r p b; do
+    [[ -n "$b" && "$b" == "$1" ]] && { printf '%s\n' "$p"; return; }
+  done <<<"$list"
+  while IFS=$'\t' read -r p b; do
+    [[ "${p##*/}" == "$repo_name.$1" || "${p##*/}" == "$1" ]] && { printf '%s\n' "$p"; return; }
+  done <<<"$list"
+}
+
+worktree_branch() {
+  local p b
+  while IFS=$'\t' read -r p b; do
+    [[ "$p" == "$1" ]] && { printf '%s\n' "$b"; return; }
+  done < <(worktrees)
 }
 
 default_base() {
@@ -85,9 +106,9 @@ cmd=${1:-help}
 case "$cmd" in
   help|-h|--help) usage; exit ;;
   new) [[ $# -eq 2 || $# -eq 3 ]] || die 'usage: rwt new <branch> [base-ref]' ;;
-  open|o) [[ $# -le 2 ]] || die 'usage: rwt open [branch]' ;;
+  open|o) [[ $# -le 2 ]] || die 'usage: rwt open [branch|dir]' ;;
   ls) [[ $# -eq 1 ]] || die 'usage: rwt ls' ;;
-  rm) [[ $# -eq 2 ]] || die 'usage: rwt rm <branch>' ;;
+  rm) [[ $# -eq 2 ]] || die 'usage: rwt rm <branch|dir>' ;;
   *) usage >&2; exit 1 ;;
 esac
 
@@ -100,8 +121,9 @@ case "$cmd" in
   new)
     [[ "$branch" != -* ]] && git check-ref-format "refs/heads/$branch" || die "invalid branch: $branch"
     local_rex
-    path=$(worktree_record "$branch")
+    path=$(find_worktree "$branch")
     if [[ -z "$path" ]]; then
+      [[ ! -e "$repo.$branch" ]] || die "$repo.$branch already exists but is not a worktree for $branch"
       base=${3:-$(default_base)}
       start=$(git -C "$repo" rev-parse --verify --end-of-options "$base^{commit}") || die "base ref not found: $base"
       path="$repo.$branch"
@@ -112,40 +134,42 @@ case "$cmd" in
     elif [[ $# -eq 3 ]]; then
       die "worktree already exists for $branch; use rwt open $branch"
     fi
-    ensure_session "$path" "$repo_name.$branch"
+    ensure_session "$path" "$(session_name "$path")"
     ;;
   open|o)
     if [[ -z "$branch" ]]; then
       command -v fzf >/dev/null || die 'pass a branch or install fzf for the worktree picker'
-      branches=$(worktree_record)
-      [[ -n "$branches" ]] || die 'no named worktrees found'
-      branch=$(fzf --prompt='worktree> ' --height=40% --reverse <<<"$branches") || exit 0
+      choices=$(worktrees | while IFS=$'\t' read -r p b; do printf '%s\t%s\t[%s]\n' "$p" "${p##*/}" "${b:-detached}"; done)
+      [[ -n "$choices" ]] || die 'no worktrees found'
+      path=$(fzf --prompt='worktree> ' --height=40% --reverse --delimiter=$'\t' --with-nth=2.. <<<"$choices" | cut -f1) || exit 0
+    else
+      path=$(find_worktree "$branch")
+      [[ -n "$path" ]] || die "no worktree for $branch"
     fi
-    path=$(worktree_record "$branch")
-    [[ -n "$path" ]] || die "no worktree for $branch"
     local_rex
-    ensure_session "$path" "$repo_name.$branch"
+    ensure_session "$path" "$(session_name "$path")"
     ;;
   ls)
     printf '%s\n' '── worktrees ──'
     git -C "$repo" worktree list
     printf '\n%s\n' '── Rex sessions ──'
     local_rex
-    rex ls --json | jq -r --arg prefix "$repo_name." '[.sessions[]? | .label | select(startswith($prefix))] |
+    rex ls --json | jq -r --arg repo "$repo_name" --arg prefix "$repo_name." '[.sessions[]? | .label | select(. == $repo or startswith($prefix))] |
       if length == 0 then "(none)" else .[] end'
     ;;
   rm)
-    path=$(worktree_record "$branch")
+    path=$(find_worktree "$branch")
     [[ -n "$path" ]] || die "no worktree for $branch"
     [[ "$path" != "$repo" ]] || die 'refusing to remove the main worktree'
     local_rex
-    name="$repo_name.$branch"
+    name=$(session_name "$path")
     id=$(session_id "$name")
+    branch=$(worktree_branch "$path")
     # Move out of the checkout before removing it. Closing Rex comes last.
     cd "$repo"
     git worktree remove --force -- "$path"
     printf 'Removed worktree %s.\n' "$path"
-    git branch -D -- "$branch" || die "worktree removed, but branch $branch was not deleted; Rex session was not closed"
+    [[ -z "$branch" ]] || git branch -D -- "$branch" || die "worktree removed, but branch $branch was not deleted; Rex session was not closed"
     if [[ -n "$id" ]]; then
       rex kill "$id" || die "worktree and branch removed, but could not end Rex session $name ($id)"
       printf 'Closed Rex session %s.\n' "$name"
