@@ -26,6 +26,7 @@ link_skills() {
 for link in \
     "$HOME/.codex/skills" \
     "$HOME/.claude/skills" \
+    "$HOME/.pi/agent/skills" \
     "$HOME/.config/opencode/skills"; do
     link_skills "$link"
 done
