@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# meth — control whether the Mac may sleep (including on lid close)
+#   meth status    -> show sleep state and whether processes keep running
+#   meth nosleep   -> never sleep (lid close included); on AC the display stays on too
+#   meth cansleep  -> restore normal sleep and the previous AC display timeout
+set -euo pipefail
+
+if [[ "$(uname -s)" != "Darwin" ]]; then
+  echo "meth: macOS only" >&2
+  exit 1
+fi
+
+state="${XDG_STATE_HOME:-$HOME/.local/state}/meth/ac-displaysleep"
+ac_display=$(pmset -g custom | awk '/^AC Power/ {ac=1} ac && $1 == "displaysleep" && !v {v=$2} END {print v}')
+
+case "${1:-status}" in
+  nosleep)
+    # Save the current AC timeout once, so repeated nosleep calls don't overwrite it with 0.
+    if [[ ! -f "$state" ]]; then
+      mkdir -p "$(dirname "$state")"
+      echo "$ac_display" > "$state"
+    fi
+    sudo pmset -a disablesleep 1
+    sudo pmset -c displaysleep 0
+    echo "Sleep disabled: processes keep running, lid closed or not."
+    echo "On AC the display stays on; on battery it sleeps as usual."
+    echo "Run 'meth cansleep' when done."
+    ;;
+  cansleep)
+    prev=10
+    [[ -f "$state" ]] && prev=$(<"$state")
+    sudo pmset -a disablesleep 0
+    sudo pmset -c displaysleep "$prev"
+    rm -f "$state"
+    echo "Sleep re-enabled (AC display sleep: ${prev} min)."
+    ;;
+  status)
+    disabled=$(pmset -g | awk '/SleepDisabled/ {print $2}')
+    lid=$(ioreg -r -k AppleClamshellState -d 4 | awk '/AppleClamshellState/ && !v {v=$NF} END {print v}')
+    power=$(pmset -g batt | awk -F"'" 'NR == 1 {print $2}')
+
+    if [[ "$disabled" == "1" ]]; then
+      echo "Sleep:      DISABLED - processes keep running with the lid closed"
+    else
+      echo "Sleep:      allowed - closing the lid sleeps the Mac (unless docked)"
+    fi
+    if [[ "$ac_display" == "0" ]]; then
+      echo "AC display: never sleeps"
+    else
+      echo "AC display: sleeps after ${ac_display} min"
+    fi
+    echo "Lid:        $([[ "$lid" == "Yes" ]] && echo closed || echo open)"
+    echo "Power:      $power"
+    ;;
+  *)
+    echo "usage: meth [status|nosleep|cansleep]" >&2
+    exit 1
+    ;;
+esac
