@@ -12,3 +12,4 @@ nvim/.config/lua/hans/scio.lua
 **/Alfred.alfredpreferences/resources/*
 agents/.config/agents/skills/.system/*
 bin/bin/glh
+bin/bin/glean-usage
