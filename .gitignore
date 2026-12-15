@@ -13,3 +13,4 @@ nvim/.config/lua/hans/scio.lua
 agents/.config/agents/skills/.system/*
 bin/bin/glh
 bin/bin/glean-usage
+genie/.config/genie/golinks.lua
