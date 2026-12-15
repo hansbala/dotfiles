@@ -16,6 +16,11 @@ genie.setup {
 
   max_results = 8,
 
+  history = {
+    enabled = false,
+    restore_within = 0,
+  },
+
   apps = {
     -- Extra folders to search for .app bundles.
     dirs = {},
