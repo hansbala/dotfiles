@@ -37,7 +37,6 @@ export HISTSIZE=999999999
 export SAVEHIST=$HISTSIZE
 # macOS only
 if [[ "$OSTYPE" == "darwin"* ]]; then
-  export JAVA_HOME=/Library/Java/JavaVirtualMachines/openjdk-17.jdk/Contents/Home
   export XAUTHORITY="$XDG_CONFIG_HOME/Xauthority"
   export PATH="/opt/homebrew/bin:$PATH"
   export PATH="/opt/homebrew/opt/ruby/bin:$PATH"
