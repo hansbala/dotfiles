@@ -13,7 +13,13 @@ rex.action {
     local view, err = rex.session.view { session_id = ctx.session_id }
     if not view then error(err, 0) end
     local tab = view.windows and view.windows[args.index]
-    if tab then
+    if not tab then return end
+    if ctx.server then
+      -- Session lives on a remote server: the app would resolve session.select
+      -- against the wrong server, so switch the window server-side instead.
+      local _, ferr = rex.session.focus_window { session_id = ctx.session_id, window_id = tab.window_id }
+      if ferr then error(ferr, 0) end
+    else
       rex.client.queue("session.select", { session_id = ctx.session_id, window_id = tab.window_id })
     end
   end,
