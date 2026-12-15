@@ -10,19 +10,11 @@ rex.action {
   args = { index = "integer" },
   run = function(ctx, args)
     if not ctx.session_id then return end
-    -- Talk to the server that owns the session (ctx.server is set when it isn't
-    -- the server running this action, e.g. a remote session viewed from the Mac).
-    local srv = ctx.server and rex.server(ctx.server) or rex
-    local view, err = srv.session.view { session_id = ctx.session_id }
+    local view, err = rex.session.view { session_id = ctx.session_id }
     if not view then error(err, 0) end
     local tab = view.windows and view.windows[args.index]
-    if not tab then return end
-    -- Switch tabs server-side. session.select makes the app look the session up
-    -- on its own server, which fails for remote sessions.
-    local _, ferr = srv.session.focus_window { session_id = ctx.session_id, window_id = tab.window_id }
-    if ferr then
-      error(string.format("goto_session_tab: focus_window failed: %s (server=%s, session=%s, servers=%s)",
-        tostring(ferr), tostring(ctx.server), ctx.session_id, table.concat(rex.servers(), ",")), 0)
+    if tab then
+      rex.client.queue("session.select", { session_id = ctx.session_id, window_id = tab.window_id })
     end
   end,
 }
