@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Document title</title>
+<script>
+const preferenceKey = 'visual-document-appearance';
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
+let appearance = 'auto';
+try { appearance = localStorage.getItem(preferenceKey) || 'auto'; } catch {}
+if (!['light','dark','auto'].includes(appearance)) appearance = 'auto';
+function paint() {
+  document.documentElement.dataset.theme = appearance === 'auto' ? (systemDark.matches ? 'dark' : 'light') : appearance;
+  document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === appearance));
+}
+paint();
+systemDark.addEventListener('change', paint);
+</script>
+<style>
+:root {color-scheme:light; --bg:#f5f5f7; --paper:#fff; --ink:#1d1d1f; --secondary:#626269; --line:#dedee3; --soft:#eeeef1; --accent:#06c; --tint:#edf5ff; --live:#08775d; --warning:#a34e00}
+:root[data-theme=dark] {color-scheme:dark; --bg:#000; --paper:#1c1c1e; --ink:#f5f5f7; --secondary:#b2b2ba; --line:#39393d; --soft:#29292c; --accent:#6ab4ff; --tint:#112e49; --live:#5fdbb6; --warning:#ffae5d}
+* {box-sizing:border-box}
+body {margin:0; background:var(--bg); color:var(--ink); font:17px/1.5 -apple-system,BlinkMacSystemFont,'Helvetica Neue',Arial,sans-serif; -webkit-font-smoothing:antialiased}
+header {position:sticky; top:0; z-index:5; background:var(--bg); background:color-mix(in srgb,var(--bg) 88%,transparent); backdrop-filter:blur(22px); border-bottom:1px solid var(--line)}
+.wrap {width:min(1100px,92%); margin:auto}
+.row {display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap}
+header .row {min-height:62px; padding:10px 0; font-weight:600; letter-spacing:-.03em}
+button {font:inherit; cursor:pointer; color:inherit; border:0; background:none}
+:focus-visible {outline:3px solid var(--accent); outline-offset:4px}
+.segment {display:inline-flex; gap:2px; padding:3px; border-radius:12px; background:var(--soft); font-weight:500; font-size:13px}
+.segment button {padding:6px 12px; border-radius:9px; color:var(--secondary)}
+.segment [aria-pressed=true] {background:var(--paper); color:var(--ink); box-shadow:0 1px 4px #0002}
+.hero {text-align:center; padding:clamp(40px,6vw,72px) 0 40px}
+.hero small {color:var(--accent); font-size:14px; font-weight:600}
+h1,h2,h3,p {margin:0; text-wrap:pretty}
+h1,h2,h3 {line-height:1.08; letter-spacing:-.035em; text-wrap:balance}
+h1 {font-size:clamp(40px,6vw,76px); letter-spacing:-.055em; margin:12px auto 18px; max-width:23ch}
+h2 {font-size:clamp(25px,3vw,34px)}
+p {color:var(--secondary)}
+.hero p {font-size:clamp(17px,2vw,22px); max-width:62ch; margin:auto; line-height:1.38; letter-spacing:-.02em}
+.panel {background:var(--paper); border-radius:clamp(20px,3vw,28px); padding:clamp(18px,3vw,34px); margin-bottom:22px; scroll-margin-top:84px}
+.panel p {margin-top:12px; max-width:70ch}
+svg,img {max-width:100%}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after {animation:none!important; transition:none!important; scroll-behavior:auto!important}}
+@media print {header {display:none} .panel {break-inside:avoid} body {print-color-adjust:exact}}
+</style>
+</head>
+<body>
+<header><div class="wrap row">Document title
+  <div class="segment" role="group" aria-label="Appearance">
+    <button data-mode="light">Light</button><button data-mode="dark">Dark</button><button data-mode="auto">System</button>
+  </div>
+</div></header>
+<main class="wrap">
+  <div class="hero"><small>Topic · Status</small><h1>Lead with the answer.</h1><p>Summarize the point in one sentence.</p></div>
+  <section class="panel"><h2>Main visual</h2><!-- Insert a content-specific visual and its accessible text equivalent. --></section>
+</main>
+<script>
+document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => {
+  appearance = b.dataset.mode;
+  try { localStorage.setItem(preferenceKey, appearance); } catch {}
+  paint();
+}));
+paint();
+</script>
+</body></html>
